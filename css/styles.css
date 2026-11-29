@@ -1496,3 +1496,253 @@ textarea.input {
   .boleta-actions .btn { flex: 1 1 100%; justify-content: center; }
   .boleta-hint { text-align: center; }
 }
+
+/* ── Grupos ───────────────────────────────────────────────── */
+
+.grupos-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr));
+  gap: 16px;
+  align-items: start;
+}
+.grupos-vacio {
+  background: var(--paper);
+  border: 1px solid var(--line);
+}
+.grupos-reintentar { margin-top: 20px; }
+
+.grupo-card {
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-top: 3px solid var(--navy);
+  padding: 18px 20px;
+  min-width: 0;
+  position: relative;
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+.grupo-card:hover {
+  border-color: var(--navy-soft);
+  box-shadow: 0 6px 16px -8px rgba(39,68,140,0.35);
+}
+/* El enlace cubre toda la tarjeta; los botones quedan por encima. */
+.grupo-link { color: inherit; text-decoration: none; }
+.grupo-link::after { content: ""; position: absolute; inset: 0; }
+.grupo-link:focus-visible { outline: none; }
+.grupo-link:focus-visible::after { outline: 2px solid var(--navy); outline-offset: 2px; }
+.grupo-card .row-actions { position: relative; z-index: 1; }
+
+.grupo-volver {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 20px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--navy);
+  text-decoration: none;
+}
+.grupo-volver:hover { text-decoration: underline; }
+.grupo-titulo { min-width: 0; }
+.grupo-titulo h2 { overflow-wrap: anywhere; }
+
+.grupo-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+.grupo-card-head .td-name { min-width: 0; padding-top: 5px; overflow-wrap: anywhere; }
+.grupo-card-head .row-actions { flex: none; }
+
+.grupo-horario {
+  margin-top: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--navy);
+  overflow-wrap: anywhere;
+}
+.grupo-descripcion {
+  margin-top: 8px;
+  font-size: 13px;
+  color: var(--ink-soft);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.grupo-alumnos {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--navy);
+}
+.grupo-sin-alumnos { font-weight: 400; color: var(--muted); }
+
+.modal-grupo { max-width: 960px; }
+.grupo-columnas {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+  gap: 32px;
+}
+.grupo-columna { display: flex; flex-direction: column; min-width: 0; }
+.grupo-columna > .form-section-title { margin-top: 0; }
+.grupo-alumnos-titulo {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.grupo-elegidos {
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: var(--navy);
+  color: var(--paper);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.grupo-elegidos:empty { display: none; }
+
+.grupo-fichas {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-height: 30px;
+  max-height: 102px;
+  margin-bottom: 12px;
+  overflow-y: auto;
+  flex: none;
+}
+.grupo-fichas-vacio { font-size: 12px; color: var(--muted); }
+.grupo-ficha {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  padding: 5px 10px 5px 12px;
+  border: 1px solid var(--navy-tint-2);
+  border-radius: 999px;
+  background: var(--navy-tint);
+  color: var(--navy);
+  font-size: 12px;
+  font-weight: 500;
+  transition: all 0.15s;
+}
+.grupo-ficha span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.grupo-ficha svg { flex: none; opacity: 0.6; }
+.grupo-ficha:hover { background: #fef2f2; border-color: #fecaca; color: var(--danger); }
+.grupo-ficha:hover svg { opacity: 1; }
+.grupo-ficha:focus-visible { outline: 2px solid var(--navy); outline-offset: 1px; }
+
+.grupo-selector { border: 1px solid #c9d1e3; }
+.grupo-selector .search-box { max-width: none; min-width: 0; }
+.grupo-selector .search-box input {
+  padding-block: 12px;
+  border: none;
+  border-bottom: 1px solid var(--line);
+}
+.grupo-selector .search-box input:focus { box-shadow: inset 0 -2px 0 var(--navy); }
+
+.grupo-opciones { height: 264px; overflow-y: auto; }
+.grupo-opcion {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 9px 14px;
+  cursor: pointer;
+  transition: background 0.1s;
+}
+.grupo-opcion + .grupo-opcion { border-top: 1px solid var(--line-soft); }
+.grupo-opcion:hover { background: var(--bg); }
+/* La casilla real sigue ahí (teclado y lectores de pantalla), cubriendo la fila. */
+.grupo-opcion input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+.grupo-avatar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: var(--navy-tint-2);
+  color: var(--navy);
+  font-size: 12px;
+  font-weight: 600;
+  transition: all 0.15s;
+}
+.grupo-opcion-texto { flex: 1; min-width: 0; }
+.grupo-opcion-nombre {
+  display: block;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.grupo-opcion-texto .td-sub { display: block; margin-top: 0; }
+.grupo-marca {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border: 1.5px solid #c9d1e3;
+  border-radius: 50%;
+  color: transparent;
+  transition: all 0.15s;
+}
+.grupo-opcion:hover .grupo-marca { border-color: var(--navy); }
+.grupo-opcion input:checked ~ .grupo-marca { background: var(--navy); border-color: var(--navy); color: var(--paper); }
+.grupo-opcion input:checked ~ .grupo-avatar { background: var(--navy); color: var(--paper); }
+.grupo-opcion input:checked ~ .grupo-opcion-texto .grupo-opcion-nombre { color: var(--navy); font-weight: 600; }
+.grupo-opcion:has(input:checked) { background: var(--navy-tint); }
+.grupo-opcion:has(input:focus-visible) { outline: 2px solid var(--navy); outline-offset: -2px; }
+.grupo-opciones-vacio {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  padding: 20px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--muted);
+}
+@media (max-width: 860px) {
+  .grupo-columnas { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .grupo-opciones { height: auto; max-height: 264px; }
+}
+.grupo-ayuda {
+  margin-top: 8px;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+@media (max-width: 768px) {
+  #btn-add-grupo { justify-content: center; }
+}
+/* Con tres pestañas no entran los íconos en un teléfono. */
+@media (max-width: 480px) {
+  .nav-tab {
+    flex: 1 0 auto;
+    justify-content: center;
+    gap: 6px;
+    padding: 12px 6px;
+    font-size: 10px;
+    letter-spacing: 0.06em;
+  }
+  .nav-tab svg { display: none; }
+}
+
+/* Nombres largos sin espacios en avisos y confirmaciones. */
+.toast p { min-width: 0; overflow-wrap: anywhere; }
+.confirm-modal p { overflow-wrap: anywhere; }

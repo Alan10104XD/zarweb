@@ -3,6 +3,7 @@ Gestión de Alumnos · API v3 (simplificada)
 - Alumnos con estado binario activo/inactivo y datos de contacto
 - Pagos como registros simples agregados manualmente por el administrador
 - Boletas (recibos internos) de cada pago, con link público por token
+- Grupos de alumnos (cada alumno está en un grupo como máximo)
 
 Compatible con Python 3.8+
 
@@ -28,6 +29,7 @@ from sqlalchemy import (
     Boolean, Date, DateTime, ForeignKey, Integer, Numeric, Sequence, String, Text,
     create_engine, func, or_,
 )
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import (
     DeclarativeBase, Mapped, Session, mapped_column, sessionmaker,
 )
@@ -103,6 +105,16 @@ class Administrador(Base):
     ultimo_acceso: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
 
 
+class Grupo(Base):
+    __tablename__ = "grupos"
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    nombre: Mapped[str] = mapped_column(String(120), nullable=False)
+    descripcion: Mapped[Optional[str]] = mapped_column(Text)
+    horario: Mapped[Optional[str]] = mapped_column(String(200))
+    creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    actualizado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
 class Alumno(Base):
     __tablename__ = "alumnos"
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
@@ -120,6 +132,9 @@ class Alumno(Base):
     fecha_baja: Mapped[Optional[date]] = mapped_column(Date)
     motivo_baja: Mapped[Optional[str]] = mapped_column(Text)
     observaciones: Mapped[Optional[str]] = mapped_column(Text)
+    grupo_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("grupos.id", ondelete="SET NULL"), index=True
+    )
     creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     actualizado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
@@ -202,6 +217,7 @@ class AlumnoUpdate(BaseModel):
 class AlumnoOut(AlumnoBase):
     model_config = ConfigDict(from_attributes=True)
     id: int
+    grupo_id: Optional[int]
     creado_en: datetime
     actualizado_en: datetime
     # resumen de pagos (calculado)
@@ -209,6 +225,37 @@ class AlumnoOut(AlumnoBase):
     pagos_count: int
     ultimo_pago_fecha: Optional[date]
     ultimo_pago_monto: Optional[Decimal]
+
+
+class GrupoCreate(BaseModel):
+    nombre: str = Field(..., max_length=120)
+    descripcion: Optional[str] = Field(None, max_length=500)
+    horario: Optional[str] = Field(None, max_length=200)
+    alumno_ids: List[int] = Field(default_factory=list)
+
+
+class GrupoUpdate(BaseModel):
+    nombre: Optional[str] = Field(None, max_length=120)
+    descripcion: Optional[str] = Field(None, max_length=500)
+    horario: Optional[str] = Field(None, max_length=200)
+    # Ausente = no cambia la asignación. Lista = la reemplaza.
+    alumno_ids: Optional[List[int]] = None
+
+
+class GrupoAlumnoOut(BaseModel):
+    id: int
+    nombre: str
+    estado: EstadoAlumno
+
+
+class GrupoOut(BaseModel):
+    id: int
+    nombre: str
+    descripcion: Optional[str]
+    horario: Optional[str]
+    alumnos: List[GrupoAlumnoOut]
+    creado_en: datetime
+    actualizado_en: datetime
 
 
 class PagoBase(BaseModel):
@@ -321,6 +368,7 @@ def _alumno_to_out(a: Alumno, pagos: List[Pago]) -> AlumnoOut:
     ultimo = max(pagos, key=lambda p: p.fecha_pago, default=None) if pagos else None
     return AlumnoOut(
         id=a.id,
+        grupo_id=a.grupo_id,
         nombre=a.nombre, cedula=a.cedula, ruc=a.ruc,
         email=a.email, telefono=a.telefono,
         tutor_nombre=a.tutor_nombre, tutor_telefono=a.tutor_telefono, tutor_email=a.tutor_email,
@@ -823,6 +871,139 @@ def eliminar_alumno(alumno_id: int, db: Session = Depends(get_db)):
     if not a:
         raise HTTPException(status_code=404, detail="Alumno no encontrado")
     db.delete(a)
+    db.commit()
+    return None
+
+
+# ============================================================
+#   GRUPOS
+# ============================================================
+def _nombre_grupo(nombre: Optional[str]) -> str:
+    limpio = _strip_none(nombre)
+    if not limpio:
+        raise HTTPException(status_code=422, detail="El nombre del grupo es obligatorio")
+    return limpio
+
+
+def _asignar_alumnos(db: Session, grupo_id: int, alumno_ids: List[int]) -> None:
+    """Deja en el grupo exactamente a `alumno_ids`. No hace commit."""
+    ids = set(alumno_ids)
+    if ids:
+        existentes = db.query(Alumno.id).filter(Alumno.id.in_(ids)).count()
+        if existentes != len(ids):
+            raise HTTPException(status_code=422, detail="Alguno de los alumnos elegidos ya no existe")
+    # Solo se tocan las filas que cambian, para no mover su actualizado_en.
+    actuales = {i for (i,) in db.query(Alumno.id).filter(Alumno.grupo_id == grupo_id)}
+    quitar, agregar = actuales - ids, ids - actuales
+    if quitar:
+        db.query(Alumno).filter(Alumno.id.in_(quitar)).update(
+            {Alumno.grupo_id: None}, synchronize_session=False)
+    if agregar:
+        db.query(Alumno).filter(Alumno.id.in_(agregar)).update(
+            {Alumno.grupo_id: grupo_id}, synchronize_session=False)
+
+
+def _grupos_to_out(db: Session, grupos: List[Grupo]) -> List[GrupoOut]:
+    por_grupo: Dict[int, List[GrupoAlumnoOut]] = {}
+    if grupos:
+        filas = (
+            db.query(Alumno.id, Alumno.nombre, Alumno.estado, Alumno.grupo_id)
+            .filter(Alumno.grupo_id.in_([g.id for g in grupos]))
+            .order_by(Alumno.nombre.asc())
+        )
+        for f in filas:
+            por_grupo.setdefault(f.grupo_id, []).append(
+                GrupoAlumnoOut(id=f.id, nombre=f.nombre, estado=f.estado))
+    return [
+        GrupoOut(
+            id=g.id, nombre=g.nombre, descripcion=g.descripcion, horario=g.horario,
+            creado_en=g.creado_en, actualizado_en=g.actualizado_en,
+            alumnos=por_grupo.get(g.id, []),
+        )
+        for g in grupos
+    ]
+
+
+def _grupo_duplicado(db: Session, nombre: str) -> HTTPException:
+    db.rollback()
+    return HTTPException(status_code=409, detail=f'Ya existe un grupo llamado "{nombre}"')
+
+
+@app.get(
+    "/api/grupos",
+    response_model=List[GrupoOut],
+    tags=["grupos"],
+    dependencies=[Depends(get_current_admin)],
+)
+def listar_grupos(db: Session = Depends(get_db)):
+    return _grupos_to_out(db, db.query(Grupo).order_by(func.lower(Grupo.nombre)).all())
+
+
+@app.post(
+    "/api/grupos",
+    response_model=GrupoOut,
+    status_code=status.HTTP_201_CREATED,
+    tags=["grupos"],
+    dependencies=[Depends(get_current_admin)],
+)
+def crear_grupo(payload: GrupoCreate, db: Session = Depends(get_db)):
+    nuevo = Grupo(
+        nombre=_nombre_grupo(payload.nombre),
+        descripcion=_strip_none(payload.descripcion),
+        horario=_strip_none(payload.horario),
+    )
+    db.add(nuevo)
+    try:
+        db.flush()  # para tener el id antes de asignar alumnos
+    except IntegrityError:
+        raise _grupo_duplicado(db, payload.nombre.strip())
+    _asignar_alumnos(db, nuevo.id, payload.alumno_ids)
+    db.commit()
+    db.refresh(nuevo)
+    return _grupos_to_out(db, [nuevo])[0]
+
+
+@app.put(
+    "/api/grupos/{grupo_id}",
+    response_model=GrupoOut,
+    tags=["grupos"],
+    dependencies=[Depends(get_current_admin)],
+)
+def actualizar_grupo(grupo_id: int, payload: GrupoUpdate, db: Session = Depends(get_db)):
+    g = db.get(Grupo, grupo_id)
+    if not g:
+        raise HTTPException(status_code=404, detail="Grupo no encontrado")
+    data = payload.model_dump(exclude_unset=True)
+    alumno_ids = data.pop("alumno_ids", None)
+    if "nombre" in data:
+        data["nombre"] = _nombre_grupo(data["nombre"])
+    for k in ("descripcion", "horario"):
+        if k in data:
+            data[k] = _strip_none(data[k])
+    for k, v in data.items():
+        setattr(g, k, v)
+    try:
+        db.flush()
+    except IntegrityError:
+        raise _grupo_duplicado(db, data["nombre"])
+    if alumno_ids is not None:
+        _asignar_alumnos(db, grupo_id, alumno_ids)
+    db.commit()
+    db.refresh(g)
+    return _grupos_to_out(db, [g])[0]
+
+
+@app.delete(
+    "/api/grupos/{grupo_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    tags=["grupos"],
+    dependencies=[Depends(get_current_admin)],
+)
+def eliminar_grupo(grupo_id: int, db: Session = Depends(get_db)):
+    g = db.get(Grupo, grupo_id)
+    if not g:
+        raise HTTPException(status_code=404, detail="Grupo no encontrado")
+    db.delete(g)  # la FK (ON DELETE SET NULL) deja a sus alumnos sin grupo
     db.commit()
     return None
 

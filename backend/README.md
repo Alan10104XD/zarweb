@@ -76,6 +76,10 @@ uvicorn api:app --reload --port 8000
 | POST   | `/api/alumnos`                | Crear                                  | Sí   |
 | PUT    | `/api/alumnos/{id}`           | Actualizar                             | Sí   |
 | DELETE | `/api/alumnos/{id}`           | Eliminar                               | Sí   |
+| GET    | `/api/grupos`                 | Listar grupos con sus alumnos          | Sí   |
+| POST   | `/api/grupos`                 | Crear y asignar `alumno_ids`           | Sí   |
+| PUT    | `/api/grupos/{id}`            | Actualizar (`alumno_ids` reemplaza)    | Sí   |
+| DELETE | `/api/grupos/{id}`            | Eliminar (los alumnos quedan sin grupo)| Sí   |
 
 `estado` ∈ `vencido` | `proximo` | `al_dia`
 

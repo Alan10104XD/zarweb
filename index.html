@@ -79,6 +79,11 @@
         Alumnos
         <span class="nav-count" id="nav-count-alumnos"></span>
       </button>
+      <button type="button" class="nav-tab" data-view="grupos">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg>
+        Grupos
+        <span class="nav-count" id="nav-count-grupos"></span>
+      </button>
     </nav>
   </header>
 
@@ -140,6 +145,58 @@
     <p class="results-footer" id="results-footer">
       MOSTRANDO 0 DE 0 ALUMNOS · DATOS SINCRONIZADOS CON EL SERVIDOR
     </p>
+    </section>
+
+    <section class="view hidden" id="view-grupos">
+      <div class="section-head section-head-simple">
+        <div>
+          <p class="eyebrow">Organización</p>
+          <h2>Grupos</h2>
+        </div>
+        <button id="btn-add-grupo" class="btn btn-primary">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+          Nuevo grupo
+        </button>
+      </div>
+
+      <div id="grupos-list"></div>
+    </section>
+
+    <section class="view hidden" id="view-grupo">
+      <a class="grupo-volver" href="#grupos">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>
+        Volver a grupos
+      </a>
+
+      <div class="section-head section-head-simple">
+        <div class="grupo-titulo">
+          <h2 id="grupo-detalle-nombre"></h2>
+          <p class="grupo-horario" id="grupo-detalle-horario"></p>
+          <p class="grupo-descripcion" id="grupo-detalle-descripcion"></p>
+        </div>
+        <div class="action-buttons" id="grupo-detalle-acciones">
+          <button id="btn-edit-grupo" class="btn btn-primary">Editar grupo</button>
+          <button id="btn-delete-grupo" class="btn btn-secondary">Eliminar</button>
+        </div>
+      </div>
+
+      <div class="action-bar" id="grupo-detalle-barra">
+        <div class="action-bar-row">
+          <div class="search-box">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+            <input id="grupo-detalle-buscar" type="text" placeholder="Buscar por nombre, cédula, email o teléfono…">
+          </div>
+        </div>
+
+        <div class="filter-row" id="grupo-detalle-filtros">
+          <button class="filter-chip active" data-filtro-grupo="todos">Todos</button>
+          <button class="filter-chip" data-filtro-grupo="activo">Activos</button>
+          <button class="filter-chip" data-filtro-grupo="inactivo">Inactivos</button>
+        </div>
+      </div>
+
+      <div class="table-wrap" id="grupo-detalle-tabla"></div>
+      <p class="results-footer" id="grupo-detalle-footer"></p>
     </section>
   </main>
 </div>
@@ -383,6 +440,62 @@
       </div>
       <p class="boleta-hint" id="boleta-hint"></p>
     </div>
+  </div>
+</div>
+
+<div id="grupo-modal" class="modal-overlay hidden">
+  <div class="modal modal-grupo">
+    <div class="modal-head">
+      <div>
+        <p class="eyebrow" id="grupo-modal-eyebrow">Nuevo registro</p>
+        <h3 id="grupo-modal-title">Crear grupo</h3>
+      </div>
+      <button class="modal-close" id="grupo-modal-close" aria-label="Cerrar">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+      </button>
+    </div>
+
+    <form id="grupo-form" class="modal-body" novalidate>
+      <div class="grupo-columnas">
+      <div class="grupo-columna">
+      <h4 class="form-section-title">Datos del grupo</h4>
+      <div class="field">
+        <label class="field-label" for="grupo-nombre">Nombre <span class="field-required">*</span></label>
+        <input id="grupo-nombre" class="input" type="text" placeholder="Ej: Inglés inicial" maxlength="120">
+        <p class="field-error hidden" id="error-grupo-nombre">El nombre es obligatorio</p>
+      </div>
+
+      <div class="field">
+        <label class="field-label" for="grupo-horario">Días y horario <span class="opt">(opcional)</span></label>
+        <input id="grupo-horario" class="input" type="text" placeholder="Ej: Lunes y miércoles, 18:00 a 19:30" maxlength="200">
+      </div>
+
+      <div class="field">
+        <label class="field-label" for="grupo-descripcion">Descripción <span class="opt">(opcional)</span></label>
+        <textarea id="grupo-descripcion" class="input" rows="3" maxlength="500"></textarea>
+      </div>
+
+      </div>
+
+      <div class="grupo-columna">
+      <h4 class="form-section-title grupo-alumnos-titulo">Alumnos <span class="grupo-elegidos" id="grupo-elegidos"></span></h4>
+      <div class="grupo-fichas" id="grupo-fichas"></div>
+      <div class="grupo-selector">
+        <div class="search-box">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+          <input id="grupo-buscar" type="text" placeholder="Buscar alumno…" aria-label="Buscar alumno" autocomplete="off">
+        </div>
+        <div class="grupo-opciones" id="grupo-opciones"></div>
+      </div>
+      <p class="grupo-ayuda">Solo aparecen alumnos sin grupo. Para cambiar a uno de grupo, primero quitalo del actual.</p>
+      </div>
+      </div>
+
+      <div class="modal-foot">
+        <button type="button" id="grupo-cancel" class="btn btn-secondary">Cancelar</button>
+        <button type="submit" id="grupo-save" class="btn btn-primary">Crear grupo</button>
+      </div>
+    </form>
   </div>
 </div>
 
