@@ -323,14 +323,15 @@ function render() {
         <p class="empty-sub">${busqueda || filtroEstado !== 'todos' ? 'Ajuste los filtros o la búsqueda' : 'Comience agregando su primer alumno'}</p>
       </div>`;
   } else {
-    pintarTablaAlumnos(wrap, alumnos);
+    pintarTablaAlumnos(wrap, alumnos, { conEliminar: true });
   }
 
   document.getElementById('results-footer').textContent =
     `MOSTRANDO ${alumnos.length} ALUMNO${alumnos.length === 1 ? '' : 'S'} · DATOS SINCRONIZADOS CON EL SERVIDOR`;
 }
 
-function pintarTablaAlumnos(wrap, lista) {
+// Eliminar un alumno borra también sus pagos: solo se ofrece en el panel Alumnos.
+function pintarTablaAlumnos(wrap, lista, { conEliminar = false } = {}) {
   wrap.innerHTML = `
     <table class="alumnos-table">
       <thead>
@@ -344,7 +345,7 @@ function pintarTablaAlumnos(wrap, lista) {
           <th class="text-right">Acciones</th>
         </tr>
       </thead>
-      <tbody>${lista.map(renderFila).join('')}</tbody>
+      <tbody>${lista.map(a => renderFila(a, conEliminar)).join('')}</tbody>
     </table>`;
 
   wrap.querySelectorAll('[data-action="pagos"]').forEach(b =>
@@ -355,7 +356,7 @@ function pintarTablaAlumnos(wrap, lista) {
     b.addEventListener('click', () => pedirEliminarAlumno(parseInt(b.dataset.id, 10))));
 }
 
-function renderFila(a) {
+function renderFila(a, conEliminar) {
   const labelEstado = LABEL_ESTADO[a.estado] || a.estado;
   const claseEstado = `chip-estado chip-${a.estado}`;
   const contacto = a.telefono || a.email || a.tutor_telefono || '—';
@@ -392,9 +393,10 @@ function renderFila(a) {
           <button class="icon-btn" data-action="edit" data-id="${a.id}" title="Editar" aria-label="Editar">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
           </button>
+          ${conEliminar ? `
           <button class="icon-btn danger" data-action="delete" data-id="${a.id}" title="Eliminar" aria-label="Eliminar">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/><path d="M9 6V4a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2"/></svg>
-          </button>
+          </button>` : ''}
         </div>
       </td>
     </tr>`;
