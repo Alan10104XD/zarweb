@@ -20,7 +20,21 @@ CREATE TABLE IF NOT EXISTS administradores (
 CREATE INDEX IF NOT EXISTS idx_admin_usuario ON administradores(usuario);
 
 -- ============================================================
+--  TABLA: grupos
+-- ============================================================
+CREATE TABLE IF NOT EXISTS grupos (
+    id              SERIAL          PRIMARY KEY,
+    nombre          VARCHAR(120)    NOT NULL,
+    descripcion     TEXT,
+    horario         VARCHAR(200),
+    creado_en       TIMESTAMPTZ     NOT NULL DEFAULT NOW(),
+    actualizado_en  TIMESTAMPTZ     NOT NULL DEFAULT NOW()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_grupos_nombre ON grupos(LOWER(nombre));
+
+-- ============================================================
 --  TABLA: alumnos
+--  grupo_id: cada alumno está en un grupo como máximo.
 -- ============================================================
 CREATE TABLE IF NOT EXISTS alumnos (
     id                  SERIAL          PRIMARY KEY,
@@ -40,11 +54,13 @@ CREATE TABLE IF NOT EXISTS alumnos (
     motivo_baja         TEXT,
     observaciones       TEXT,
     creado_en           TIMESTAMPTZ     NOT NULL DEFAULT NOW(),
-    actualizado_en      TIMESTAMPTZ     NOT NULL DEFAULT NOW()
+    actualizado_en      TIMESTAMPTZ     NOT NULL DEFAULT NOW(),
+    grupo_id            INTEGER         REFERENCES grupos(id) ON DELETE SET NULL
 );
 CREATE INDEX IF NOT EXISTS idx_alumnos_nombre ON alumnos(LOWER(nombre));
 CREATE INDEX IF NOT EXISTS idx_alumnos_cedula ON alumnos(cedula);
 CREATE INDEX IF NOT EXISTS idx_alumnos_estado ON alumnos(estado);
+CREATE INDEX IF NOT EXISTS idx_alumnos_grupo  ON alumnos(grupo_id);
 
 -- ============================================================
 --  TABLA: pagos
@@ -87,6 +103,11 @@ $$ LANGUAGE plpgsql;
 DROP TRIGGER IF EXISTS trg_alumnos_actualizado_en ON alumnos;
 CREATE TRIGGER trg_alumnos_actualizado_en
 BEFORE UPDATE ON alumnos
+FOR EACH ROW EXECUTE FUNCTION fn_set_actualizado_en();
+
+DROP TRIGGER IF EXISTS trg_grupos_actualizado_en ON grupos;
+CREATE TRIGGER trg_grupos_actualizado_en
+BEFORE UPDATE ON grupos
 FOR EACH ROW EXECUTE FUNCTION fn_set_actualizado_en();
 
 DROP TRIGGER IF EXISTS trg_pagos_actualizado_en ON pagos;

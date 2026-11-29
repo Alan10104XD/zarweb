@@ -21,6 +21,18 @@ let pendientesLejanos = 0;
 let cargandoPendientes = false;
 let filtroPend    = 'todos';
 
+let grupos = [];
+let cargandoGrupos = false;
+let errorGrupos = null;
+let editandoGrupoId = null;
+let grupoActualId = null;
+let busquedaGrupo = '';
+let filtroGrupo = 'todos';
+let grupoCandidatos = [];
+let grupoElegidos = new Set();
+let pedidoGrupo = 0;
+let guardandoGrupo = false;
+
 let padron = [];
 let vistaActual = 'pendientes';
 
@@ -91,6 +103,11 @@ const api = {
   actualizarPago(id, d)     { return this.request(`/api/pagos/${id}`, { method: 'PUT', body: JSON.stringify(d) }); },
   eliminarPago(id)          { return this.request(`/api/pagos/${id}`, { method: 'DELETE' }); },
 
+  listarGrupos()            { return this.request('/api/grupos'); },
+  crearGrupo(data)          { return this.request('/api/grupos',       { method: 'POST', body: JSON.stringify(data) }); },
+  actualizarGrupo(id, d)    { return this.request(`/api/grupos/${id}`, { method: 'PUT',  body: JSON.stringify(d) }); },
+  eliminarGrupo(id)         { return this.request(`/api/grupos/${id}`, { method: 'DELETE' }); },
+
   obtenerBoleta(pagoId)     { return this.request(`/api/pagos/${pagoId}/boleta`); },
 };
 
@@ -129,6 +146,9 @@ function escapeHtml(str) {
   return String(str)
     .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+function normalizar(str) {
+  return String(str || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 }
 function hoyISO() {
   const d = new Date();
@@ -216,6 +236,8 @@ document.getElementById('btn-logout').addEventListener('click', () => {
 });
 
 function mostrarLogin() {
+  document.querySelectorAll('.modal-overlay').forEach(m => m.classList.add('hidden'));
+  pendingConfirm = null;
   document.getElementById('dashboard').classList.add('hidden');
   document.getElementById('login-screen').classList.remove('hidden');
   document.getElementById('login-user').value = '';
@@ -232,14 +254,17 @@ async function mostrarDashboard() {
     'Resumen general · ' + new Date().toLocaleDateString('es-PY', { day: '2-digit', month: 'long', year: 'numeric' });
 
   cambiarVista(vistaDesdeHash(), { silencioso: true });
-  await Promise.all([recargarAlumnos(), cargarPendientes()]);
+  await Promise.all([recargarAlumnos(), cargarPendientes(), cargarGrupos()]);
 }
 
-const VISTAS = ['pendientes', 'alumnos'];
+// 'grupo' es la pantalla de un grupo: vive en #grupos/<id>, dentro de la pestaña Grupos.
+const VISTAS = ['pendientes', 'alumnos', 'grupos', 'grupo'];
 
 function vistaDesdeHash() {
   const h = (location.hash || '').replace('#', '');
-  return VISTAS.includes(h) ? h : 'pendientes';
+  const detalle = h.match(/^grupos\/(\d+)$/);
+  if (detalle) { grupoActualId = parseInt(detalle[1], 10); return 'grupo'; }
+  return VISTAS.includes(h) && h !== 'grupo' ? h : 'pendientes';
 }
 
 function cambiarVista(vista, { silencioso = false } = {}) {
@@ -249,7 +274,10 @@ function cambiarVista(vista, { silencioso = false } = {}) {
   VISTAS.forEach(v =>
     document.getElementById(`view-${v}`).classList.toggle('hidden', v !== vista));
   document.querySelectorAll('[data-view]').forEach(t =>
-    t.classList.toggle('active', t.dataset.view === vista));
+    t.classList.toggle('active', t.dataset.view === (vista === 'grupo' ? 'grupos' : vista)));
+
+  cerrarModalGrupo();
+  if (vista === 'grupo') abrirGrupo();
 
   if (!silencioso && location.hash !== `#${vista}`) location.hash = vista;
   window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -295,32 +323,36 @@ function render() {
         <p class="empty-sub">${busqueda || filtroEstado !== 'todos' ? 'Ajuste los filtros o la búsqueda' : 'Comience agregando su primer alumno'}</p>
       </div>`;
   } else {
-    wrap.innerHTML = `
-      <table class="alumnos-table">
-        <thead>
-          <tr>
-            <th>Alumno</th>
-            <th>Contacto</th>
-            <th class="text-right">Cuota</th>
-            <th>Estado</th>
-            <th>Último pago</th>
-            <th class="text-right">Total pagado</th>
-            <th class="text-right">Acciones</th>
-          </tr>
-        </thead>
-        <tbody>${alumnos.map(renderFila).join('')}</tbody>
-      </table>`;
-
-    wrap.querySelectorAll('[data-action="pagos"]').forEach(b =>
-      b.addEventListener('click', () => abrirModalPagos(parseInt(b.dataset.id, 10))));
-    wrap.querySelectorAll('[data-action="edit"]').forEach(b =>
-      b.addEventListener('click', () => abrirModalEditarAlumno(parseInt(b.dataset.id, 10))));
-    wrap.querySelectorAll('[data-action="delete"]').forEach(b =>
-      b.addEventListener('click', () => pedirEliminarAlumno(parseInt(b.dataset.id, 10))));
+    pintarTablaAlumnos(wrap, alumnos);
   }
 
   document.getElementById('results-footer').textContent =
     `MOSTRANDO ${alumnos.length} ALUMNO${alumnos.length === 1 ? '' : 'S'} · DATOS SINCRONIZADOS CON EL SERVIDOR`;
+}
+
+function pintarTablaAlumnos(wrap, lista) {
+  wrap.innerHTML = `
+    <table class="alumnos-table">
+      <thead>
+        <tr>
+          <th>Alumno</th>
+          <th>Contacto</th>
+          <th class="text-right">Cuota</th>
+          <th>Estado</th>
+          <th>Último pago</th>
+          <th class="text-right">Total pagado</th>
+          <th class="text-right">Acciones</th>
+        </tr>
+      </thead>
+      <tbody>${lista.map(renderFila).join('')}</tbody>
+    </table>`;
+
+  wrap.querySelectorAll('[data-action="pagos"]').forEach(b =>
+    b.addEventListener('click', () => abrirModalPagos(parseInt(b.dataset.id, 10))));
+  wrap.querySelectorAll('[data-action="edit"]').forEach(b =>
+    b.addEventListener('click', () => abrirModalEditarAlumno(parseInt(b.dataset.id, 10))));
+  wrap.querySelectorAll('[data-action="delete"]').forEach(b =>
+    b.addEventListener('click', () => pedirEliminarAlumno(parseInt(b.dataset.id, 10))));
 }
 
 function renderFila(a) {
@@ -443,12 +475,14 @@ async function cargarPendientes() {
   } finally {
     cargandoPendientes = false;
     renderPendientes();
+    renderGrupoDetalle();
     renderContadoresNav();
   }
 }
 
 function renderContadoresNav() {
   document.getElementById('nav-count-alumnos').textContent = padron.length || '';
+  document.getElementById('nav-count-grupos').textContent = grupos.length || '';
   document.getElementById('nav-count-pendientes').textContent =
     cargandoPendientes ? '' : (pendientes.length || '');
 }
@@ -895,7 +929,7 @@ alumnoForm.addEventListener('submit', async (e) => {
       showToast(`Alumno "${nombre}" actualizado`, 'success');
     }
     cerrarModalAlumno();
-    await Promise.all([recargarAlumnos(), cargarPendientes()]);
+    await Promise.all([recargarAlumnos(), cargarPendientes(), cargarGrupos()]);
   } catch (err) {
     showToast(err.message, 'error');
   } finally {
@@ -1249,7 +1283,7 @@ document.getElementById('boleta-wa').addEventListener('click', () => {
 });
 
 function pedirEliminarAlumno(id) {
-  const a = alumnos.find(x => x.id === id);
+  const a = padron.find(x => x.id === id) || alumnos.find(x => x.id === id);
   abrirConfirm({
     title: '¿Eliminar alumno?',
     message: `Esta acción eliminará a "${a ? a.nombre : ''}" y todos sus pagos. No se puede deshacer.`,
@@ -1258,7 +1292,7 @@ function pedirEliminarAlumno(id) {
     action: async () => {
       await api.eliminarAlumno(id);
       showToast(`Alumno "${a ? a.nombre : ''}" eliminado`, 'success');
-      await Promise.all([recargarAlumnos(), cargarPendientes()]);
+      await Promise.all([recargarAlumnos(), cargarPendientes(), cargarGrupos()]);
     },
   });
 }
@@ -1275,6 +1309,363 @@ function pedirEliminarPago(pagoId) {
       showToast('Pago eliminado', 'success');
       await refrescarPagosActuales();
       await Promise.all([recargarAlumnos(), cargarPendientes()]);
+    },
+  });
+}
+
+// La base ordena por código de carácter y deja los acentos al final.
+function ordenarGrupos(lista) {
+  return lista.sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
+}
+
+async function cargarGrupos() {
+  cargandoGrupos = true;
+  renderGrupos();
+  renderGrupoDetalle();
+  try {
+    grupos = ordenarGrupos(await api.listarGrupos());
+    errorGrupos = null;
+  } catch (err) {
+    grupos = [];
+    errorGrupos = err.message;
+  } finally {
+    cargandoGrupos = false;
+    renderGrupos();
+    renderGrupoDetalle();
+    renderContadoresNav();
+  }
+}
+
+function renderGrupos() {
+  const list = document.getElementById('grupos-list');
+
+  // Al recargar se conserva lo que ya está en pantalla.
+  if (cargandoGrupos && grupos.length) return;
+
+  if (cargandoGrupos || errorGrupos || !grupos.length) {
+    const [titulo, sub] = cargandoGrupos
+      ? ['Cargando grupos…', 'Obteniendo datos del servidor']
+      : errorGrupos
+        ? ['No se pudieron cargar los grupos', errorGrupos]
+        : ['Aún no hay grupos creados', 'Comience creando su primer grupo'];
+    list.innerHTML = `
+      <div class="grupos-vacio">
+        <div class="empty-state">
+          <p class="empty-title">${titulo}</p>
+          <p class="empty-sub">${escapeHtml(sub)}</p>
+          ${errorGrupos && !cargandoGrupos
+            ? '<button type="button" class="btn btn-secondary btn-sm grupos-reintentar" data-grupo-action="retry">Reintentar</button>'
+            : ''}
+        </div>
+      </div>`;
+    return;
+  }
+
+  list.innerHTML = `<div class="grupos-grid">${grupos.map(renderGrupo).join('')}</div>`;
+}
+
+function renderGrupo(g) {
+  const n = g.alumnos.length;
+  const cantidad = n ? `${n} alumno${n === 1 ? '' : 's'}` : 'Sin alumnos';
+
+  return `
+    <article class="grupo-card">
+      <div class="grupo-card-head">
+        <h3 class="td-name"><a class="grupo-link" href="#grupos/${g.id}">${escapeHtml(g.nombre)}</a></h3>
+        <div class="row-actions">
+          <button class="icon-btn" data-grupo-action="edit" data-id="${g.id}" title="Editar" aria-label="Editar">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+          </button>
+          <button class="icon-btn danger" data-grupo-action="delete" data-id="${g.id}" title="Eliminar" aria-label="Eliminar">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/><path d="M9 6V4a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2"/></svg>
+          </button>
+        </div>
+      </div>
+      ${g.horario ? `<p class="grupo-horario">${escapeHtml(g.horario)}</p>` : ''}
+      ${g.descripcion ? `<p class="grupo-descripcion">${escapeHtml(g.descripcion)}</p>` : ''}
+      <p class="grupo-alumnos ${n ? '' : 'grupo-sin-alumnos'}">${cantidad}</p>
+    </article>`;
+}
+
+document.getElementById('grupos-list').addEventListener('click', (e) => {
+  const btn = e.target.closest('[data-grupo-action]');
+  if (!btn) return;
+  const id = parseInt(btn.dataset.id, 10);
+  if (btn.dataset.grupoAction === 'retry') cargarGrupos();
+  if (btn.dataset.grupoAction === 'edit') abrirModalGrupo(id);
+  if (btn.dataset.grupoAction === 'delete') pedirEliminarGrupo(id);
+});
+
+function abrirGrupo() {
+  busquedaGrupo = '';
+  filtroGrupo = 'todos';
+  document.getElementById('grupo-detalle-buscar').value = '';
+  renderGrupoDetalle();
+}
+
+// Pantalla de un grupo: la misma tabla de Alumnos, solo con sus integrantes.
+// Quiénes son sale de `grupos`; sus datos y pagos, de `padron`.
+function renderGrupoDetalle() {
+  if (vistaActual !== 'grupo') return;
+
+  const g = grupos.find(x => x.id === grupoActualId);
+  const wrap = document.getElementById('grupo-detalle-tabla');
+  const footer = document.getElementById('grupo-detalle-footer');
+  const horario = document.getElementById('grupo-detalle-horario');
+  const descripcion = document.getElementById('grupo-detalle-descripcion');
+
+  document.getElementById('grupo-detalle-nombre').textContent = g ? g.nombre : 'Grupo';
+  horario.textContent = (g && g.horario) || '';
+  horario.classList.toggle('hidden', !horario.textContent);
+  descripcion.textContent = (g && g.descripcion) || '';
+  descripcion.classList.toggle('hidden', !descripcion.textContent);
+  document.getElementById('grupo-detalle-acciones').classList.toggle('hidden', !g);
+  document.getElementById('grupo-detalle-barra').classList.toggle('hidden', !g);
+  document.querySelectorAll('[data-filtro-grupo]').forEach(c =>
+    c.classList.toggle('active', c.dataset.filtroGrupo === filtroGrupo));
+  footer.textContent = '';
+
+  const aviso = (titulo, sub, reintentar = false) => {
+    wrap.innerHTML = `
+      <div class="empty-state">
+        <p class="empty-title">${titulo}</p>
+        <p class="empty-sub">${escapeHtml(sub)}</p>
+        ${reintentar ? '<button type="button" class="btn btn-secondary btn-sm grupos-reintentar" data-grupo-reintentar>Reintentar</button>' : ''}
+      </div>`;
+  };
+
+  if (!g) {
+    if (cargandoGrupos) aviso('Cargando grupo…', 'Obteniendo datos del servidor');
+    else if (errorGrupos) aviso('No se pudo cargar el grupo', errorGrupos, true);
+    else aviso('Este grupo ya no existe', 'Vuelva a la lista de grupos');
+    return;
+  }
+
+  if (!g.alumnos.length) {
+    aviso('Este grupo no tiene alumnos', 'Use "Editar grupo" para agregarlos');
+    return;
+  }
+
+  const porId = new Map(padron.map(a => [a.id, a]));
+  const integrantes = g.alumnos.map(a => porId.get(a.id)).filter(Boolean);
+  if (!integrantes.length) {
+    if (cargandoPendientes) aviso('Cargando registros…', 'Obteniendo datos del servidor');
+    else aviso('No se pudieron cargar los alumnos', 'Compruebe la conexión e intente de nuevo', true);
+    return;
+  }
+
+  const q = normalizar(busquedaGrupo.trim());
+  const visibles = integrantes.filter(a =>
+    (filtroGrupo === 'todos' || a.estado === filtroGrupo) &&
+    (!q || [a.nombre, a.cedula, a.ruc, a.email, a.telefono]
+      .some(v => normalizar(v).includes(q))));
+
+  if (visibles.length) pintarTablaAlumnos(wrap, visibles);
+  else aviso('Sin resultados', 'Ajuste los filtros o la búsqueda');
+
+  footer.textContent =
+    `MOSTRANDO ${visibles.length} DE ${integrantes.length} ALUMNO${integrantes.length === 1 ? '' : 'S'} DEL GRUPO`;
+}
+
+document.getElementById('grupo-detalle-buscar').addEventListener('input', (e) => {
+  busquedaGrupo = e.target.value;
+  renderGrupoDetalle();
+});
+document.getElementById('grupo-detalle-filtros').addEventListener('click', (e) => {
+  const chip = e.target.closest('[data-filtro-grupo]');
+  if (!chip) return;
+  filtroGrupo = chip.dataset.filtroGrupo;
+  renderGrupoDetalle();
+});
+document.getElementById('grupo-detalle-tabla').addEventListener('click', (e) => {
+  if (e.target.closest('[data-grupo-reintentar]')) Promise.all([cargarPendientes(), cargarGrupos()]);
+});
+document.getElementById('btn-edit-grupo').addEventListener('click', () => abrirModalGrupo(grupoActualId));
+document.getElementById('btn-delete-grupo').addEventListener('click', () => pedirEliminarGrupo(grupoActualId));
+
+const grupoModal = document.getElementById('grupo-modal');
+const grupoForm  = document.getElementById('grupo-form');
+const grupoBuscar = document.getElementById('grupo-buscar');
+const grupoOpciones = document.getElementById('grupo-opciones');
+const btnAddGrupo = document.getElementById('btn-add-grupo');
+
+// Sin id crea; con id edita. Se piden datos frescos para saber en qué grupo
+// está hoy cada alumno y no pisar cambios hechos desde otro equipo.
+async function abrirModalGrupo(id = null) {
+  // Con red lenta se puede pedir otro formulario, cambiar de pantalla o salir
+  // antes de que llegue la respuesta: en ese caso se descarta.
+  const pedido = ++pedidoGrupo;
+  const lugar = location.hash;
+  let todos, listado;
+  btnAddGrupo.disabled = true;
+  try { [todos, listado] = await Promise.all([api.listarTodos(), api.listarGrupos()]); }
+  catch (err) { showToast(err.message, 'error'); return; }
+  finally { btnAddGrupo.disabled = false; }
+  if (pedido !== pedidoGrupo || location.hash !== lugar || !api.token) return;
+
+  grupos = ordenarGrupos(listado);
+  padron = todos;
+  errorGrupos = null;
+  renderGrupos();
+  renderGrupoDetalle();
+  renderContadoresNav();
+
+  const g = id == null ? null : grupos.find(x => x.id === id);
+  if (id != null && !g) { showToast('Ese grupo ya no existe', 'error'); return; }
+
+  editandoGrupoId = id;
+  grupoElegidos = new Set(g ? g.alumnos.map(a => a.id) : []);
+  // Se ofrecen los activos sin grupo. Los que ya están en este aparecen siempre,
+  // aunque sean inactivos, para no sacarlos sin querer.
+  grupoCandidatos = todos.filter(a =>
+    grupoElegidos.has(a.id) || (a.estado === 'activo' && a.grupo_id == null));
+
+  grupoForm.reset();
+  document.getElementById('grupo-modal-eyebrow').textContent = g ? 'Edición' : 'Nuevo registro';
+  document.getElementById('grupo-modal-title').textContent = g ? 'Editar grupo' : 'Crear grupo';
+  document.getElementById('grupo-save').textContent = g ? 'Guardar cambios' : 'Crear grupo';
+  document.getElementById('grupo-nombre').value = g ? g.nombre : '';
+  document.getElementById('grupo-horario').value = (g && g.horario) || '';
+  document.getElementById('grupo-descripcion').value = (g && g.descripcion) || '';
+  limpiarErroresGrupo();
+  renderOpcionesGrupo();
+  grupoModal.classList.remove('hidden');
+  setTimeout(() => document.getElementById('grupo-nombre').focus(), 50);
+}
+
+function iniciales(nombre) {
+  const partes = nombre.trim().split(/\s+/);
+  return partes.slice(0, 2).map(p => [...p][0] || '').join('').toUpperCase();
+}
+
+function renderOpcionesGrupo() {
+  const q = normalizar(grupoBuscar.value.trim());
+  const visibles = grupoCandidatos.filter(a => !q || normalizar(a.nombre).includes(q));
+
+  grupoOpciones.innerHTML = visibles.length
+    ? visibles.map(a => {
+        const sub = [a.cedula && `CI ${a.cedula}`, a.telefono || a.tutor_telefono].filter(Boolean).join(' · ');
+        return `
+        <label class="grupo-opcion">
+          <input type="checkbox" value="${a.id}" ${grupoElegidos.has(a.id) ? 'checked' : ''}>
+          <span class="grupo-avatar" aria-hidden="true">${escapeHtml(iniciales(a.nombre))}</span>
+          <span class="grupo-opcion-texto">
+            <span class="grupo-opcion-nombre">${escapeHtml(a.nombre)}</span>
+            ${sub ? `<span class="td-sub">${escapeHtml(sub)}</span>` : ''}
+          </span>
+          ${a.estado === 'inactivo' ? '<span class="chip-estado chip-inactivo">Inactivo</span>' : ''}
+          <span class="grupo-marca" aria-hidden="true">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5"><polyline points="20 6 9 17 4 12"/></svg>
+          </span>
+        </label>`;
+      }).join('')
+    : `<p class="grupo-opciones-vacio">${q ? 'Sin resultados' : 'No hay alumnos sin grupo'}</p>`;
+
+  pintarElegidosGrupo();
+}
+
+// Los elegidos se ven siempre como fichas, aunque el buscador los oculte.
+function pintarElegidosGrupo() {
+  const elegidos = grupoCandidatos.filter(a => grupoElegidos.has(a.id));
+  const n = elegidos.length;
+  document.getElementById('grupo-elegidos').textContent = n ? `${n} elegido${n === 1 ? '' : 's'}` : '';
+  document.getElementById('grupo-fichas').innerHTML = n
+    ? elegidos.map(a => `
+        <button type="button" class="grupo-ficha" data-quitar="${a.id}" title="Quitar" aria-label="Quitar a ${escapeHtml(a.nombre)}">
+          <span>${escapeHtml(a.nombre)}</span>
+          <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>`).join('')
+    : '<p class="grupo-fichas-vacio">Todavía no elegiste alumnos</p>';
+}
+
+document.getElementById('grupo-fichas').addEventListener('click', (e) => {
+  const ficha = e.target.closest('[data-quitar]');
+  if (!ficha) return;
+  grupoElegidos.delete(parseInt(ficha.dataset.quitar, 10));
+  const casilla = grupoOpciones.querySelector(`input[value="${ficha.dataset.quitar}"]`);
+  if (casilla) casilla.checked = false;
+  pintarElegidosGrupo();
+  grupoBuscar.focus();
+});
+
+grupoBuscar.addEventListener('input', renderOpcionesGrupo);
+// Enter en el buscador no debe enviar el formulario.
+grupoBuscar.addEventListener('keydown', (e) => { if (e.key === 'Enter') e.preventDefault(); });
+grupoOpciones.addEventListener('change', (e) => {
+  const id = parseInt(e.target.value, 10);
+  if (e.target.checked) grupoElegidos.add(id); else grupoElegidos.delete(id);
+  pintarElegidosGrupo();
+});
+
+function cerrarModalGrupo() { grupoModal.classList.add('hidden'); limpiarErroresGrupo(); }
+function limpiarErroresGrupo() {
+  document.getElementById('error-grupo-nombre').classList.add('hidden');
+  document.getElementById('grupo-nombre').classList.remove('error');
+}
+
+btnAddGrupo.addEventListener('click', () => abrirModalGrupo());
+document.getElementById('grupo-modal-close').addEventListener('click', cerrarModalGrupo);
+document.getElementById('grupo-cancel').addEventListener('click', cerrarModalGrupo);
+grupoModal.addEventListener('click', (e) => { if (e.target === grupoModal) cerrarModalGrupo(); });
+
+grupoForm.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  if (guardandoGrupo) return;
+  limpiarErroresGrupo();
+
+  const nombre = document.getElementById('grupo-nombre').value.trim();
+  if (!nombre) {
+    document.getElementById('error-grupo-nombre').classList.remove('hidden');
+    document.getElementById('grupo-nombre').classList.add('error');
+    document.getElementById('grupo-nombre').focus();
+    return;
+  }
+
+  const payload = {
+    nombre,
+    horario: document.getElementById('grupo-horario').value.trim() || null,
+    descripcion: document.getElementById('grupo-descripcion').value.trim() || null,
+    alumno_ids: [...grupoElegidos],
+  };
+
+  const btn = document.getElementById('grupo-save');
+  const pedido = pedidoGrupo;
+  guardandoGrupo = true;
+  btn.disabled = true; btn.textContent = 'Guardando…';
+  try {
+    if (editandoGrupoId == null) {
+      await api.crearGrupo(payload);
+      showToast(`Grupo "${nombre}" creado`, 'success');
+    } else {
+      await api.actualizarGrupo(editandoGrupoId, payload);
+      showToast(`Grupo "${nombre}" actualizado`, 'success');
+    }
+    // Si mientras tanto se abrió otro formulario, ese no se cierra.
+    if (pedido === pedidoGrupo) cerrarModalGrupo();
+    await cargarGrupos();
+  } catch (err) {
+    showToast(err.message, 'error');
+  } finally {
+    guardandoGrupo = false;
+    btn.disabled = false;
+    btn.textContent = editandoGrupoId == null ? 'Crear grupo' : 'Guardar cambios';
+  }
+});
+
+function pedirEliminarGrupo(id) {
+  const g = grupos.find(x => x.id === id);
+  const nombre = g ? g.nombre : '';
+  abrirConfirm({
+    title: '¿Eliminar grupo?',
+    message: `Se eliminará el grupo "${nombre}". Sus alumnos no se borran: quedan sin grupo.`,
+    label: 'Eliminar',
+    danger: true,
+    action: async () => {
+      await api.eliminarGrupo(id);
+      showToast(`Grupo "${nombre}" eliminado`, 'success');
+      // Desde su propia pantalla se vuelve a la lista, sin dejarla en el historial.
+      if (vistaActual === 'grupo' && grupoActualId === id) location.replace('#grupos');
+      await cargarGrupos();
     },
   });
 }
@@ -1454,6 +1845,7 @@ document.addEventListener('keydown', (e) => {
   if (!boletaModal.classList.contains('hidden')) cerrarModalBoleta();
   else if (!pagoFormModal.classList.contains('hidden')) cerrarModalPagoForm();
   else if (!confirmModal.classList.contains('hidden')) cerrarConfirm();
+  else if (!grupoModal.classList.contains('hidden')) cerrarModalGrupo();
   else if (!alumnoModal.classList.contains('hidden')) cerrarModalAlumno();
   else if (!pagosModal.classList.contains('hidden')) cerrarModalPagos();
 });
